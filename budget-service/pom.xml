@@ -17,26 +17,13 @@
     <artifactId>budget-service</artifactId>
     <version>1.0.0</version>
 
-    <name>expense-service</name>
+    <name>budget-service</name>
     <description>Independent Budget Microservice</description>
 
     <properties>
-        <java.version>21</java.version>
+        <java.version>17</java.version>
         <flyway.version>10.4.1</flyway.version>
-        <spring-cloud.version>2023.0.6</spring-cloud.version>
     </properties>
-
-    <dependencyManagement>
-        <dependencies>
-            <dependency>
-                <groupId>org.springframework.cloud</groupId>
-                <artifactId>spring-cloud-dependencies</artifactId>
-                <version>${spring-cloud.version}</version>
-                <type>pom</type>
-                <scope>import</scope>
-            </dependency>
-        </dependencies>
-    </dependencyManagement>
 
     <dependencies>
 
@@ -86,11 +73,6 @@
             <version>${flyway.version}</version>
 			<scope>runtime</scope>
 		</dependency>
-
-        <dependency>
-            <groupId>org.springframework.cloud</groupId>
-            <artifactId>spring-cloud-starter-netflix-eureka-client</artifactId>
-        </dependency>
 
     </dependencies>
 
