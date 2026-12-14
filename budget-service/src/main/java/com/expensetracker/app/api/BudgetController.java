@@ -4,6 +4,8 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
 
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -15,6 +17,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.expensetracker.app.domain.Budget;
+import com.expensetracker.app.saga.BudgetSagaRequest;
+import com.expensetracker.app.saga.BudgetSagaResponse;
 import com.expensetracker.app.service.BudgetService;
 
 @RestController
@@ -63,6 +67,24 @@ public class BudgetController {
         YearMonth yearMonth = YearMonth.parse(period);
         LocalDate periodDate = yearMonth.atDay(1);
         return ApiResponse.success(budgetService.getBudgetsByUserIdAndPeriod(userId, periodDate));
+    }
+
+     @PostMapping("/saga/configure")
+    public ResponseEntity<BudgetSagaResponse> configureBudget(
+            @RequestBody BudgetSagaRequest request) {
+
+        Budget budget = budgetService.createBudgetSaga(request);
+
+        BudgetSagaResponse response = new BudgetSagaResponse(
+                budget.getId(),
+                budget.getCategoryId(),
+                budget.getMonth(),
+                budget.getLimitAmount(),
+                budget.getSpentAmount(),
+                budget.getStatus()
+        );
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 }
 

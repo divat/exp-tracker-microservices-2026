@@ -9,9 +9,13 @@ import java.util.Optional;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import com.expensetracker.app.persistence.ExpenseEntity;
+
+import jakarta.persistence.LockModeType;
 
 public interface ExpenseRepository {
 
@@ -32,5 +36,6 @@ public interface ExpenseRepository {
     Optional<ExpenseEntity> findById(Long expenseId);
 
     void deleteExpense(ExpenseEntity entity);
+
  
 }

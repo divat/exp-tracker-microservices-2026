@@ -4,9 +4,17 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import com.expensetracker.app.domain.Expense;
+
+import jakarta.persistence.LockModeType;
 
 public interface JpaExpenseRepository extends JpaRepository<ExpenseEntity, Long> {
 
@@ -25,4 +33,16 @@ public interface JpaExpenseRepository extends JpaRepository<ExpenseEntity, Long>
         Long categoryId,
         YearMonth month
     );
+
+    Optional<ExpenseEntity> findByExpenseId(String id);
+
+    //  @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        SELECT e 
+        FROM ExpenseEntity e
+        WHERE e.id=:expenseId
+        """)
+    Optional<ExpenseEntity> findByIdForUpdate(@Param("expenseId") Long expenseId);
+
+    Optional<ExpenseEntity> findBySagaId(UUID sagaId);
 }

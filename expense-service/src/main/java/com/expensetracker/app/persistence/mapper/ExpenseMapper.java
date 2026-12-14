@@ -13,7 +13,7 @@ public final class ExpenseMapper {
     }
 
     public static ExpenseEntity toEntity(Expense expense) {
-        return new ExpenseEntity(
+        ExpenseEntity entity = new ExpenseEntity(
                 expense.getId(),
                 expense.getUserId(),
                 expense.getAmount(),
@@ -23,6 +23,9 @@ public final class ExpenseMapper {
                 expense.getNotes(),
                 expense.getCreatedAt()
         );
+
+        entity.setSagaId(expense.getSagaId());
+        return  entity;
     }
 
     // ENTITY -> DOMAIN (load from DB)
@@ -35,7 +38,8 @@ public final class ExpenseMapper {
                 entity.getAmount(),
                 entity.getExpenseDate(),
                 entity.getDescription(),
-                entity.getCreatedAt()
+                entity.getCreatedAt(),
+                entity.getSagaId()
         );
     }
 

@@ -1,0 +1,3 @@
+-- Add new column
+
+ALTER TABLE IDEMPOTENCY_REQUESTS ADD COLUMN request_hash VARCHAR(64);

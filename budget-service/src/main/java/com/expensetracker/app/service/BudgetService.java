@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.List;
+import java.util.Optional;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -12,10 +13,14 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.expensetracker.app.api.BudgetRequest;
 import com.expensetracker.app.domain.Budget;
+import com.expensetracker.app.domain.BudgetStatus;
 import com.expensetracker.app.exception.BudgetNotFoundException;
 import com.expensetracker.app.mapper.BudgetMapper;
 import com.expensetracker.app.persistence.BudgetEntity;
 import com.expensetracker.app.persistence.JpaBudgetRepository;
+import com.expensetracker.app.saga.BudgetSagaOperationEntity;
+import com.expensetracker.app.saga.BudgetSagaOperationRepository;
+import com.expensetracker.app.saga.BudgetSagaRequest;
 
 @Service
 @Transactional
@@ -23,11 +28,14 @@ public class BudgetService {
 
     private final JpaBudgetRepository budgetRepository;
     private final BudgetMapper mapper;
-    private ApplicationEventPublisher eventPublisher;
+    private final BudgetSagaOperationRepository budgetSagaOperationRepository;
 
-    public BudgetService(JpaBudgetRepository budgetRepository, BudgetMapper mapper) {
+    public BudgetService(JpaBudgetRepository budgetRepository, BudgetMapper mapper,
+                BudgetSagaOperationRepository budgetSagaOperationRepository
+    ) {
         this.budgetRepository = budgetRepository;
         this.mapper = mapper;
+        this.budgetSagaOperationRepository = budgetSagaOperationRepository;
     }
     
     public Budget create(BudgetRequest request) {
@@ -139,4 +147,112 @@ public class BudgetService {
             .map(BudgetEntity::getLimitAmount)
             .orElse(null);
     } */  
+
+    @Transactional
+    public Budget createBudgetSaga(BudgetSagaRequest request) {
+
+        // Step 1: Claim Saga ID
+        int claimed = budgetSagaOperationRepository
+                .claimSagaId(request.sagaId());
+
+        // Step 2: Duplicate request
+        if (claimed == 0) {
+
+            BudgetSagaOperationEntity operation =
+                    budgetSagaOperationRepository.findById(request.sagaId())
+                            .orElseThrow(() ->
+                                    new IllegalStateException(
+                                            "Saga operation record not found"));
+
+            if (!"COMPLETED".equals(operation.getStatus())) {
+                throw new IllegalStateException(
+                        "Saga operation is not completed: " + request.sagaId());
+            }
+
+            BudgetEntity existingBudget =
+                    budgetRepository.findById(operation.getBudgetId())
+                            .orElseThrow(() ->
+                                    new IllegalStateException(
+                                            "Previously processed budget not found"));
+
+            return mapper.toDomain(existingBudget);
+        }
+
+        // Step 3: Execute your existing budget creation/update logic
+        Budget entity = findOrCreateAndUpdateBudget(request);
+
+        // Step 4: Mark Saga operation completed
+        BudgetSagaOperationEntity operation =
+                budgetSagaOperationRepository.findById(request.sagaId())
+                        .orElseThrow();
+
+        operation.complete(entity.getId());
+
+        budgetSagaOperationRepository.save(operation);
+
+        return entity;
+    }
+
+ 
+    /**
+     * 
+     * @param request
+     * @return
+     */
+    public Budget findOrCreateAndUpdateBudget(BudgetSagaRequest request) {
+
+        Optional<BudgetEntity> existingBudget = budgetRepository
+            .findByCategoryIdAndMonthAndActiveTrue(
+                request.categoryId(),
+                request.month()
+            );
+        BudgetEntity entity;  
+
+        if(existingBudget.isPresent()) {
+            // Existing budget: update spent amount
+             entity = existingBudget.get();
+
+             entity.addToSpentAmount(request.expenseAmount());
+        } else {
+
+            // No existing budget: create a new one
+            entity = new BudgetEntity();
+
+            entity.setCategoryId(request.categoryId());
+            entity.setMonth(request.month());
+            entity.setLimitAmount(request.limitAmount());
+            entity.setCreatedAt(LocalDateTime.now());
+            entity.setUserId(request.userId());
+
+            // Initialize spent amount with Saga expense amount
+
+            if (request.expenseAmount() == null) {
+                throw new IllegalArgumentException(
+                        "Expense amount is required for budget configuration"
+                );
+            }
+            entity.setSpentAmount(
+                    request.expenseAmount() != null
+                    ? request.expenseAmount() : BigDecimal.ZERO
+            );
+            //entity.setSpentAmount(request.expenseAmount());
+         }
+
+            // Evaluate status for both scenarios
+            BudgetStatus previous = entity.getStatus();
+
+            entity.evaluateStatus();
+
+            BudgetEntity savedEntity = budgetRepository.save(entity);
+
+            // Notification when status transitions
+            if (savedEntity.getStatus() != previous &&
+                (savedEntity.getStatus() == BudgetStatus.WARNING ||
+                savedEntity.getStatus() == BudgetStatus.EXCEEDED)) {
+
+                // TODO: Publish notification event
+            }
+
+        return mapper.toDomain(savedEntity);
+    }
 }

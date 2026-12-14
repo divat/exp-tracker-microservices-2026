@@ -3,41 +3,71 @@ package com.expensetracker.app.listeners;
 import java.time.LocalDate;
 import java.time.YearMonth;
 
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.context.event.EventListener;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
 import com.expensetracker.app.domain.BudgetStatus;
-import com.expensetracker.app.event.BudgetThresholdCrossedEvent;
-import com.expensetracker.app.event.ExpenseCreatedEvent;
+import com.expensetracker.app.event.ExpenseCreatedKafkaEvent;
 import com.expensetracker.app.persistence.JpaBudgetRepository;
-
 import jakarta.transaction.Transactional;
 
 @Component
 public class BudgetExpenseListener {
 
-    private final JpaBudgetRepository budgetRepository;
-    private final ApplicationEventPublisher eventPublisher;
+    private static final Logger log = LoggerFactory.getLogger(BudgetExpenseListener.class);
 
-    public BudgetExpenseListener(JpaBudgetRepository budgetRepository, ApplicationEventPublisher eventPublisher) {
+    private static final String CONSUMER_NAME = "budget-service";
+
+    private final JpaBudgetRepository budgetRepository;
+
+    public BudgetExpenseListener(JpaBudgetRepository budgetRepository) {
         this.budgetRepository = budgetRepository;
-        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
-    @EventListener
-    public void handleExpenseCreated(ExpenseCreatedEvent event) {
+    @KafkaListener(
+        topics = "${app.kafka.topics.expenses}",
+        groupId = "${spring.kafka.consumer.group-id}"
+    )
+    public void handleExpenseCreated(ConsumerRecord<String, ExpenseCreatedKafkaEvent> record) {
 
-        YearMonth month = YearMonth.from(event.getExpenseDate());
+       /* log.info(
+                "Received ExpenseCreated event. eventId={}, expenseId={}, categoryId={}, amount={}",
+                event.eventId(),
+                event.expenseId(),
+                event.categoryId(),
+                event.amount()
+        );*/
+
+        /*  boolean firstProcessing =
+                eventRepository.claimEvent(
+                        CONSUMER_NAME,
+                        record.value().eventId()
+                );
+
+        if (!firstProcessing) {
+            log.info("Duplicate event ignored: {}", record.value().eventId());
+            return;
+        }*/
+
+
+        //Test for multiple consumer instances assigning to partitions
+        log.info("Instance={}, Partition={}, Offset={}, Key={}",
+                System.getProperty("instance-name", "default"),
+                record.partition(), record.offset(), record.key()
+        );
+
+
+        YearMonth month = YearMonth.from(record.value().expenseDate());
         LocalDate period = month.atDay(1);
 
-        budgetRepository
-            .findByCategoryIdAndMonthAndActiveTrue(event.getCategoryId(), period)
+        budgetRepository.findByCategoryIdAndMonthAndActiveTrue(record.value().categoryId(), period)
             .ifPresent(budget -> {
 
-                budget.addToSpentAmount(event.getAmount());
+                budget.addToSpentAmount(record.value().amount());
                 BudgetStatus previous = budget.getStatus();
                 budget.evaluateStatus();
 
@@ -47,14 +77,14 @@ public class BudgetExpenseListener {
                    (budget.getStatus() == BudgetStatus.WARNING ||
                     budget.getStatus() == BudgetStatus.EXCEEDED)) {
 
-                    eventPublisher.publishEvent(
+                    /*eventPublisher.publishEvent(
                         new BudgetThresholdCrossedEvent(
                             budget.getId(),
                             budget.getCategoryId(),
                             budget.getMonth(),
                             budget.getStatus()
                         )
-                    );
+                    );*/
                 }
             });
     }

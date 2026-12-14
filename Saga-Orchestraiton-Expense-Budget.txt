@@ -1,0 +1,177 @@
+
+1. Define the combined request and response DTOs.
+2. Create the dedicated endpoint.
+3. Implement the Saga Orchestrator.
+4. Implement the Expense Service REST operation.
+5. Implement the Budget Service REST operation.
+6. Implement compensation.
+7. Add Saga state persistence.
+8. Test success, permanent failure, transient failure and application restart scenarios.
+9. Verify that the normal Kafka expense flow remains unchanged.
+
+
+{
+  "expense": {
+    "categoryId": 1,
+    "amount": 2000,
+    "description": "Dinner",
+    "expenseDate": "2026-12-13"
+  },
+  "budget": {
+    "monthlyLimit": 10000
+  }
+}
+
+
+{
+  "sagaId": "generated-id",
+  "expenseId": 101,
+  "status": "COMPLETED",
+  "message": "Expense created and budget configured successfully"
+}
+
+Budget request:
+{
+  "sagaId": "d8e5e9a0-8a21-4a9e-8e0f-123456789abc",
+  "categoryId": 10,
+  "month": "2026-12-01",
+  "expenseAmount": 2500.00,
+  "limitAmount": 10000.00,
+  "userId": "USER_001"
+}
+
+Budget response:
+
+{
+  "budgetId": "a1b2c3d4-1234-4567-8901-123456789abc",
+  "categoryId": 10,
+  "month": "2026-12-01",
+  "limitAmount": 10000.00,
+  "spentAmount": 2500.00,
+  "status": "NORMAL"
+}
+
+Business scenario																	Expected behavior
+No existing budget for the category and month										Create a new budget.
+Existing budget for the category and month											Update its spent amount.
+Expense creation succeeds, budget configuration succeeds							Complete the Saga.
+Expense creation fails																Fail the Saga; no compensation is needed.
+Expense creation succeeds, budget configuration permanently fails					Compensate the expense.
+Budget configuration request is retried with the same Saga ID						Do not increment spent amount again.
+Expense creation request is retried with the same idempotency key and Saga ID		Do not create another expense.
+
+
+Step 1 — User initiates the operation
+
+POST /api/expense-budget/saga
+
+{
+  "categoryId": 1,
+  "amount": 2000,
+  "description": "Grocery shopping",
+  "expenseDate": "2026-12-14",
+  "monthlyBudgetLimit": 10000
+}	
+
+The orchestrator:
+1. Generates a unique sagaId.
+2. Generates or accepts an idempotency key for the overall operation.
+3. Initializes the Saga status as STARTED.
+
+Step 2 — Orchestrator calls Expense Service
+POST /api/expenses/saga
+Idempotency-Key: expense-request-123
+X-Saga-Id: 8a1c...
+
+Expense Service:
+1. Validates the request.
+2. Checks the idempotency key.
+3. Creates the expense with the Saga ID.
+4. Commits the expense transaction.
+5. Returns the created expense.
+
+Step 3 — Orchestrator calls Budget Service
+
+POST /api/budgets/saga/configure
+
+{
+  "sagaId": "8a1c...",
+  "categoryId": 1,
+  "month": "2026-12-01",
+  "expenseAmount": 2000,
+  "limitAmount": 10000,
+  "userId": "USER_001"
+}
+
+Budget Service:
+1. Checks whether this Saga ID has already been processed.
+2. Claims the Saga ID in budget_saga_operation.
+3. Searches for an existing budget for the category, month and user.
+4. If no budget exists, creates one with the expense amount as its initial spent amount.
+5. If a budget exists, increments its spent amount.
+6. Evaluates the budget status.
+7. Marks the Saga operation as COMPLETED.
+8. Commits the operation record and budget update in the same local database transaction.
+
+STARTED
+   ↓
+EXPENSE_CREATED
+   ↓
+BUDGET_CONFIGURED
+   ↓
+COMPLETED
+
+What happens when something fails?
+
+Consider this scenario:
+- Expense Service successfully creates EXP-101.
+- Expense database transaction commits.
+- Budget Service rejects the budget configuration due to a permanent business validation failure.
+
+We cannot simply roll back the Expense Service database transaction. It has already committed.
+
+Instead, the orchestrator initiates compensation.
+
+Compensation flow
+1. Orchestrator changes Saga status to COMPENSATING.
+2. Calls Expense Service:
+   
+   POST /api/expenses/saga/{sagaId}/compensate
+3. Expense Service finds the expense using its Saga ID.
+4. Marks the expense as deleted (soft delete).
+5. Returns successful compensation.
+6. Orchestrator changes Saga status to COMPENSATED.
+
+STARTED
+   ↓
+EXPENSE_CREATED
+   ↓
+BUDGET_CONFIGURATION_FAILED
+   ↓
+COMPENSATING
+   ↓
+COMPENSATED
+
+
+Service	HTTP 				method	Endpoint						Purpose
+App	POST				/api/expense-budget/saga				Initiate combined operation
+Expense	POST			/api/expenses							Standalone expense creation
+Expense	POST			/api/expenses/saga						Saga expense creation
+Expense	POST			/api/expenses/saga/{sagaId}/compensate	Compensate Saga expense
+Budget	POST			/api/budgets							Standalone budget creation
+Budget	POST			/api/budgets/saga/configure				Saga budget configuration
+
+
+9. Important implementation boundaries
+Before we validate your code, keep these responsibilities clear.
+
+Concern										Expected implementation
+Expense idempotency							Expense Service
+Budget Saga deduplication					Budget Service
+Saga status tracking						App / Orchestrator
+Expense compensation						Expense Service
+Budget transaction							Budget Service local transaction
+Expense transaction	Expense 				Service local transaction
+Cross-service coordination					REST calls from orchestrator
+Standalone expense event					Kafka
+Combined Saga expense event					Suppressed

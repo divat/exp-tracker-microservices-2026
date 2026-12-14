@@ -14,6 +14,7 @@ public class Expense {
     private LocalDate createdAt;
     private LocalDate updatedAt;
     private String categoryId;
+    private UUID sagaId;
 
     // Private constructor → controlled creation
     public Expense(
@@ -24,7 +25,8 @@ public class Expense {
             double amount,
             LocalDate expenseDate,
             String notes,
-            LocalDate createdAt
+            LocalDate createdAt,
+            UUID sagaId
     ) {
         this.id = id;
         this.userId = userId;
@@ -34,6 +36,7 @@ public class Expense {
         this.expenseDate = expenseDate;
         this.notes = notes;
         this.createdAt = createdAt;
+        this.sagaId = sagaId;
     }
 
     // Single factory method
@@ -44,7 +47,8 @@ public class Expense {
             double amount,
             LocalDate expenseDate,
             String notes,
-            LocalDate createdAt
+            LocalDate createdAt,
+            UUID sagaId
     ) {
         return new Expense(
                 UUID.randomUUID().toString(),
@@ -54,7 +58,8 @@ public class Expense {
                 amount,
                 expenseDate,
                 notes,
-                createdAt
+                createdAt,
+                sagaId
         );
     }
 
@@ -68,6 +73,16 @@ public class Expense {
     public String getNotes() { return notes; }
     public LocalDate getCreatedAt() {
         return createdAt;
+    }
+
+    
+
+    public UUID getSagaId() {
+        return sagaId;
+    }
+
+    public void setSagaId(UUID sagaId) {
+        this.sagaId = sagaId;
     }
 
     public void setId(String id) {

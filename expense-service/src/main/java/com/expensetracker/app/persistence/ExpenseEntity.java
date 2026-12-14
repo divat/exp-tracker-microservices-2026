@@ -3,9 +3,10 @@ package com.expensetracker.app.persistence;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 import org.hibernate.annotations.SQLDelete;
-import org.hibernate.annotations.Where;
+//import org.hibernate.annotations.Where;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -14,6 +15,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Index;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 @Entity
 @Table(
@@ -24,7 +26,7 @@ import jakarta.persistence.Table;
     }
 )
 @SQLDelete(sql = "UPDATE expenses SET deleted = true, deleted_at = now() WHERE id = ?")
-@Where(clause = "deleted = false")
+//@Where(clause = "deleted = false")
 public class ExpenseEntity {
 
     @Id
@@ -63,6 +65,13 @@ public class ExpenseEntity {
 
     @Column(name = "category_id")
     private Long categoryId;
+
+    @Version
+    @Column(name="version")
+    private Long version;
+
+    @Column(name = "saga_id", unique = true)
+    private UUID sagaId;
 
     // JPA requires this
     protected ExpenseEntity() {
@@ -187,6 +196,28 @@ public class ExpenseEntity {
         this.categoryId = categoryId;
     }
 
-    
+    public Long getVersion() {
+        return version;
+    }
+
+    public void setVersion(Long version) {
+        this.version = version;
+    }
+
+    public UUID getSagaId() {
+        return sagaId;
+    }
+
+    public void setSagaId(UUID sagaId) {
+        this.sagaId = sagaId;
+    }
+
+    public void compensate() {
+        if (!this.deleted) {
+            this.deleted = true;
+            this.deletedAt = LocalDateTime.now();
+            this.updatedAt = LocalDate.now();
+        }
+    }
     
 }
